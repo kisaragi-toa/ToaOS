@@ -1,5 +1,8 @@
 {
   "files": [
+    "index.html",
+    "index.js",
+    "sw.js",
     "apps/TWIB.html",
     "apps/filer.html",
     "apps/notepad.html",
