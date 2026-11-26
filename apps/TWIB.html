@@ -1,0 +1,786 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>TWIB - TurboWarp Internet Browser</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: sans-serif; background: #0f172a; color: #f8fafc;
+      display: flex; flex-direction: column; height: 100vh; overflow: hidden;
+    }
+    .toolbar {
+      height: 44px; background: #1e293b; border-bottom: 1px solid #334155;
+      display: flex; align-items: center; gap: 6px; padding: 0 10px;
+    }
+    .logo {
+      font-weight: bold; color: #38bdf8; font-family: monospace;
+      font-size: 15px; margin-right: 4px; letter-spacing: 1px;
+    }
+    .nav-btn {
+      background: #0f172a; color: #e2e8f0; border: 1px solid #475569;
+      border-radius: 6px; padding: 5px 10px; font-size: 13px; cursor: pointer;
+    }
+    .nav-btn:hover { background: #334155; }
+    .url-bar {
+      flex: 1; background: #0f172a; color: #38bdf8;
+      border: 1px solid #38bdf8; border-radius: 6px;
+      padding: 6px 12px; font-family: monospace; font-size: 14px; outline: none;
+    }
+    .pub-btn {
+      background: #38bdf8; color: #0f172a; border: none;
+      border-radius: 6px; padding: 6px 12px; font-weight: bold;
+      font-size: 13px; cursor: pointer;
+    }
+    .pub-btn:hover { background: #7dd3fc; }
+    .view-area { flex: 1; position: relative; background: #fff; }
+    iframe { width: 100%; height: 100%; border: none; display: block; }
+    .panel {
+      position: absolute; inset: 0; background: #0f172a; color: #f8fafc;
+      padding: 24px; overflow-y: auto; display: none;
+    }
+    .panel.active { display: block; }
+    .card {
+      max-width: 680px; margin: 0 auto; background: #1e293b;
+      border: 1px solid #334155; border-radius: 12px; padding: 20px;
+    }
+    input.f-in, textarea.f-in {
+      width: 100%; background: #0f172a; color: #fff;
+      border: 1px solid #475569; border-radius: 6px;
+      padding: 8px 12px; font-size: 14px; margin-bottom: 12px; font-family: monospace;
+    }
+    select.f-in { width:auto; font-family:sans-serif; margin-right:8px; }
+    body.private .toolbar { background: #2e1065; border-bottom-color: #7c3aed; }
+    body.private .logo { color: #c4b5fd; }
+    .nav-btn.on { background: #7c3aed; border-color: #c4b5fd; }
+    .site-item {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 12px; background: #0f172a; border: 1px solid #334155;
+      border-radius: 8px; margin-bottom: 8px; cursor: pointer;
+    }
+    .site-item:hover { border-color: #38bdf8; }
+    .status-bar {
+      height: 24px; background: #0f172a; border-top: 1px solid #1e293b;
+      padding: 0 12px; font-size: 11px; color: #94a3b8;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="toolbar">
+    <span class="logo" id="logo">TWIB</span>
+    <button class="nav-btn" onclick="goBack()">←</button>
+    <button class="nav-btn" onclick="goForward()">→</button>
+    <button class="nav-btn" onclick="reloadPage()">↻</button>
+    <button class="nav-btn" onclick="navigate('tw://portal')">ポータル</button>
+    <input id="url-input" class="url-bar" value="tw://portal" onkeydown="if(event.key==='Enter')navigate(this.value)">
+    <button class="nav-btn" onclick="navigate(document.getElementById('url-input').value)">移動</button>
+    <button class="nav-btn" title="CORS プロキシの設定" onclick="setProxy()">⚙</button>
+    <button class="nav-btn" id="private-btn" title="プライベートモード（クッキーを保存せず、別の人として閲覧）" onclick="togglePrivate()">🕶</button>
+    <button class="nav-btn" title="このサイトのクッキーを削除" onclick="clearSiteCookies()">🍪</button>
+    <button class="nav-btn" style="border-color:#34d399;color:#34d399" onclick="downloadCurrentPage()">↓ OSにDL</button>
+    <button class="pub-btn" onclick="navigate('tw://publish')">+ サイト公開</button>
+  </div>
+
+  <div class="view-area">
+    <iframe id="web-frame" sandbox="allow-scripts allow-forms allow-modals allow-popups allow-same-origin"></iframe>
+
+    <div id="portal-panel" class="panel active">
+      <div class="card">
+        <h2 style="color:#38bdf8;margin-bottom:6px">TWIB 独自インターネット網ポータル</h2>
+        <p style="font-size:13px;color:#94a3b8;margin-bottom:16px">登録されている tw:// サイト一覧（クリックでアクセス）</p>
+        <div id="site-list">読み込み中...</div>
+      </div>
+    </div>
+
+    <div id="publish-panel" class="panel">
+      <div class="card">
+        <h2 style="color:#38bdf8;margin-bottom:6px">tw:// サイト公開・更新スタジオ</h2>
+        <p style="font-size:13px;color:#94a3b8;margin-bottom:16px">独自の tw:// ドメインにHTMLを公開できます（外サイトからも閲覧可能）</p>
+        <input id="pub-link" class="f-in" placeholder="独自リンク (例: tw://home)">
+        <input id="pub-title" class="f-in" placeholder="サイトタイトル (例: とあのホームページ)">
+        <input id="pub-author" class="f-in" placeholder="作成者名 (例: とあ)">
+        <input id="pub-key" class="f-in" type="password" placeholder="編集キー（更新時のパスワードになります）">
+        <div style="margin-bottom:8px;font-size:13px;color:#94a3b8">言語:
+          <select id="pub-lang" class="f-in" onchange="pubLangHint()">
+            <option value="html">HTML</option>
+            <option value="markdown">Markdown</option>
+            <option value="js">JavaScript</option>
+            <option value="svg">SVG</option>
+            <option value="json">JSON</option>
+            <option value="text">テキスト</option>
+            <option value="import">インポート (URL)</option>
+          </select>
+          <button class="nav-btn" onclick="previewSite()">プレビュー</button>
+        </div>
+        <textarea id="pub-html" class="f-in" rows="9" placeholder="<h1>こんにちは tw:// ネット！</h1>&#10;<a href='tw://portal'>ポータルへ戻る</a>"></textarea>
+        <button class="pub-btn" style="width:100%;padding:10px;font-size:15px" onclick="publishSite()">この内容で公開 / 更新する</button>
+        <div id="pub-msg" style="margin-top:10px;font-size:13px"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="status-bar">
+    <span id="status-text">TWIB Ready</span>
+    <span>Protocol: tw:// (Tw Internet Network)</span>
+  </div>
+
+  <script>
+    const API_BASE = 'https://turubo-warp-internet-web.tobahome104.workers.dev';
+    // ===== 仮想サーバー（Service Worker）連携関数 =====
+async function openWithVirtualServer(frame, siteName, html) {
+  const safeSite = (siteName || 'preview').replace(/[^a-zA-Z0-9._-]/g, '_');
+  const vPath = '/tw/' + safeSite + '/';
+
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      if (reg && reg.active) {
+        await new Promise((resolve) => {
+          const ch = new MessageChannel();
+          ch.port1.onmessage = () => resolve();
+          reg.active.postMessage({ type: 'SET_PAGE', path: vPath, html: html }, [ch.port2]);
+          setTimeout(resolve, 300);
+        });
+        frame.removeAttribute('srcdoc');
+        frame.src = location.origin + vPath + '?t=' + Date.now();
+        return;
+      }
+    } catch (e) {
+      console.error('SW経由表示エラー:', e);
+    }
+  }
+  // TurboWarp（srcdoc環境）など SW が使えない場合は今まで通り表示
+  frame.srcdoc = html;
+}
+
+
+    const LANGS = { html: 'HTML', markdown: 'Markdown', js: 'JavaScript', svg: 'SVG', json: 'JSON', text: 'テキスト', import: 'インポート (URL)' };
+    const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const BASE = '<meta charset="UTF-8"><style>body{font-family:sans-serif;background:#0f172a;color:#e2e8f0;padding:24px;line-height:1.7;max-width:760px;margin:auto}a{color:#38bdf8}code,pre{background:#1e293b;border-radius:4px}code{padding:1px 5px}pre{padding:12px;overflow:auto}blockquote{border-left:4px solid #38bdf8;margin:8px 0;padding-left:12px;color:#94a3b8}img{max-width:100%}hr{border:0;border-top:1px solid #334155}h1,h2{border-bottom:1px solid #334155;padding-bottom:4px}</style>';
+
+    function parseLang(raw) {
+      const m = String(raw).match(/^\s*<\!\x2d\x2dTWLANG:([a-z]+)\x2d\x2d>\r?\n?/i);
+      const l = m && m[1].toLowerCase();
+      return (l && LANGS[l]) ? { lang: l, code: raw.slice(m[0].length) } : { lang: 'html', code: raw };
+    }
+
+    function okUrl(u) {
+      return /^(tw|https?):\/\//i.test(u) || !/^[a-z][a-z0-9+.-]*:/i.test(u); // javascript: などは通さない
+    }
+
+    function mdToHtml(src) {
+      const blocks = [];
+      const s = src.replace(/\r\n?/g, '\n').replace(/```[^\n]*\n([\s\S]*?)```/g, function(m, c) {
+        blocks.push('<pre><code>' + esc(c) + '</code></pre>');
+        return '\u0000' + (blocks.length - 1) + '\u0000';
+      });
+      const inline = function(t) {
+        return esc(t)
+          .replace(/`([^`]+)`/g, '<code>$1</code>')
+          .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, function(m, a, u) { return okUrl(u) ? '<img alt="' + a + '" src="' + u + '">' : m; })
+          .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, function(m, a, u) { return okUrl(u) ? '<a href="' + u + '">' + a + '</a>' : m; })
+          .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+          .replace(/\*([^*]+)\*/g, '<i>$1</i>');
+      };
+      const out = []; let list = null, para = [];
+      const flush = function() { if (para.length) { out.push('<p>' + inline(para.join(' ')) + '</p>'); para = []; } };
+      const endList = function() { if (list) { out.push('</' + list + '>'); list = null; } };
+      s.split('\n').forEach(function(line) {
+        let m;
+        if ((m = line.match(/^\u0000(\d+)\u0000$/))) { flush(); endList(); out.push(blocks[m[1]]); }
+        else if ((m = line.match(/^(#{1,6})\s+(.*)$/))) { flush(); endList(); out.push('<h' + m[1].length + '>' + inline(m[2]) + '</h' + m[1].length + '>'); }
+        else if (/^(-{3,}|\*{3,})\s*$/.test(line)) { flush(); endList(); out.push('<hr>'); }
+        else if ((m = line.match(/^>\s?(.*)$/))) { flush(); endList(); out.push('<blockquote>' + inline(m[1]) + '</blockquote>'); }
+        else if ((m = line.match(/^\s*([-*+]|\d+\.)\s+(.*)$/))) {
+          flush();
+          const tag = /\d/.test(m[1]) ? 'ol' : 'ul';
+          if (list !== tag) { endList(); out.push('<' + tag + '>'); list = tag; }
+          out.push('<li>' + inline(m[2]) + '</li>');
+        }
+        else if (!line.trim()) { flush(); endList(); }
+        else { endList(); para.push(line.trim()); }
+      });
+      flush(); endList();
+      return out.join('\n');
+    }
+
+    function jsToHtml(code) {
+      // console.log / エラーを画面下の出力欄に表示。<div id="app"> に描画してもよい
+      const pre = '<div id="app"></div><pre id="out" style="display:none"></pre><script>' +
+        'var __o=document.getElementById("out");' +
+        'function __l(){__o.style.display="block";__o.textContent+=Array.prototype.map.call(arguments,function(x){try{return typeof x==="object"?JSON.stringify(x):String(x)}catch(e){return String(x)}}).join(" ")+"\\n"}' +
+        'console.log=__l;console.error=__l;window.onerror=function(m){__l("Error:",m)};' +
+        'addEventListener("unhandledrejection",function(e){__l("Error:",e.reason)});<\/script>';
+      return BASE + pre + '<script>' + code.replace(/<\/script/gi, '<\\/script') + '<\/script>';
+    }
+
+    // import: 本文に書いた https:// の URL から、開くたびに HTML を取得して表示する。
+    // サイト側にコードを埋め込まず、Cloudflare Pages などに置いたファイルを読み込む方式。
+    // 取得には CORS の許可が必要（Pages なら _headers に Access-Control-Allow-Origin: * ）。
+    async function fetchImport(code) {
+      const url = String(code).trim().split(/\s+/)[0] || '';
+      if (!/^https:\/\/\S+$/i.test(url)) throw new Error('インポート先は https:// で始まる URL にしてください');
+      const ctl = new AbortController();
+      const timer = setTimeout(function() { ctl.abort(); }, 15000);
+      try {
+        const res = await fetch(url, { cache: 'no-cache', signal: ctl.signal });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const text = await res.text();
+        if (text.length > 2 * 1024 * 1024) throw new Error('HTML が大きすぎます（上限 2MB）');
+        // 相対パス（app.js や style.css など）をインポート元から読めるよう <base> を差し込む
+        const base = '<base href="' + esc(new URL('.', url).href) + '">';
+        const m = text.match(/<head[^>]*>/i) || text.match(/<html[^>]*>/i) || text.match(/^\s*<!doctype[^>]*>/i);
+        return m ? text.slice(0, m.index + m[0].length) + base + text.slice(m.index + m[0].length) : base + text;
+      } catch (err) {
+        throw new Error(err.name === 'AbortError' ? '15秒以内に応答がありませんでした' : err.message);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    // 公開データ（先頭の言語指定つき）→ { lang, html }
+    async function renderSource(raw) {
+      const p = parseLang(raw);
+      let html;
+      switch (p.lang) {
+        case 'markdown': html = BASE + mdToHtml(p.code); break;
+        case 'js': html = jsToHtml(p.code); break;
+        case 'svg': html = '<meta charset="UTF-8"><body style="margin:0;display:grid;place-items:center;min-height:100vh;background:#fff">' + p.code; break;
+        case 'json':
+          try { html = BASE + '<pre>' + esc(JSON.stringify(JSON.parse(p.code), null, 2)) + '</pre>'; }
+          catch (e) { html = BASE + '<p style="color:#f87171">JSON エラー: ' + esc(e.message) + '</p><pre>' + esc(p.code) + '</pre>'; }
+          break;
+        case 'text': html = BASE + '<pre style="white-space:pre-wrap">' + esc(p.code) + '</pre>'; break;
+        case 'import':
+          try { html = await fetchImport(p.code); }
+          catch (e) {
+            html = BASE + '<h2 style="color:#f87171">インポートに失敗しました</h2><p>' + esc(e.message) + '</p>' +
+              '<p>インポート先が CORS を許可しているか確認してください。Cloudflare Pages なら、<code>_headers</code> ファイルに ' +
+              '<code>/*</code> と <code>&nbsp;&nbsp;Access-Control-Allow-Origin: *</code> を書きます。</p>';
+          }
+          break;
+        default: html = p.code;
+      }
+      return { lang: p.lang, html: html };
+    }
+
+    // 言語セレクトの選択を反映して公開用データにする（本文に指定があり、セレクトがHTMLのままなら本文を優先）
+    function buildSource() {
+      const p = parseLang(document.getElementById('pub-html').value);
+      const sel = document.getElementById('pub-lang').value;
+      const lang = sel !== 'html' ? sel : p.lang;
+      return lang === 'html' ? p.code : '<!--TWLANG:' + lang + '-->\n' + p.code;
+    }
+
+    // tw://サイト名/パス?クエリ#ハッシュ を分解する
+    function parseTw(u) {
+      const m = String(u).match(/^tw:\/\/([^\/?#]+)([^?#]*)(\?[^#]*)?(#.*)?$/);
+      return m ? { url: u, site: m[1], path: m[2] || '/', query: m[3] || '', hash: m[4] || '' } : null;
+    }
+
+    // ===== クッキー（サイトごとに分離） =====
+    // 保存先は3種類。普通のブラウザと同じ考え方:
+    //   ・期限あり（max-age / expires）→ 永続: localStorage（TWIB を閉じても残る）
+    //   ・期限なし（セッションクッキー）→ sessionStorage（タブを閉じると消える）
+    //   ・プライベートモード → どちらも保存せずメモリだけ（TWIB の窓を閉じる・モードを切ると消える）。
+    //     サーバーからは「別の人」に見える。
+    // ページ側では document.cookie / tw.cookie が使える（1件4KB・1サイト50件まで）。
+    // プロキシ経由で受け取った相手サーバーのクッキーは httpOnly 扱いで、ページ側からは見えない
+    // （同じ相手ホストへの tw.fetch にだけ自動で付く）。
+    const COOKIE_KEY = 'TWIB_COOKIES_V1', SESSION_KEY = 'TWIB_SESSION_COOKIES_V1';
+    const COOKIE_MAX = 50, COOKIE_VAL_MAX = 4096;
+    let privateMode = false;
+    let memJar = { p: {}, s: {} };   // プライベートモード用（メモリのみ）
+
+    function jarLoad(kind) {   // kind: 'p' 永続 / 's' セッション
+      if (privateMode) return memJar[kind];
+      try { return JSON.parse((kind === 's' ? sessionStorage : localStorage).getItem(kind === 's' ? SESSION_KEY : COOKIE_KEY)) || {}; }
+      catch (e) { return {}; }
+    }
+    function jarSave(kind, j) {
+      if (privateMode) { memJar[kind] = j; return; }
+      try { (kind === 's' ? sessionStorage : localStorage).setItem(kind === 's' ? SESSION_KEY : COOKIE_KEY, JSON.stringify(j)); } catch (e) {}
+    }
+    function jarSite(j, site) {
+      const s = j[site] || (j[site] = {}), now = Date.now();
+      Object.keys(s).forEach(function(k) { if (s[k].exp && s[k].exp <= now) delete s[k]; }); // 期限切れを掃除
+      return s;
+    }
+    // 永続とセッションを合わせた、そのサイトのクッキー全部
+    function siteAll(site) {
+      return Object.assign({}, jarSite(jarLoad('s'), site), jarSite(jarLoad('p'), site));
+    }
+    function cookieSet(site, name, value, o) {
+      o = o || {};
+      if (!site || !name || /[=;\s,]/.test(name) || String(value).length > COOKIE_VAL_MAX) return false;
+      const key = (o.up ? o.up + '|' : '') + name, kind = o.exp ? 'p' : 's';
+      // 同じ名前が別の保存先に残らないよう、両方から外してから入れ直す
+      ['p', 's'].forEach(function(k) { const j = jarLoad(k); delete jarSite(j, site)[key]; jarSave(k, j); });
+      if (o.del) return true;
+      if (!siteAll(site)[key] && Object.keys(siteAll(site)).length >= COOKIE_MAX) return false;
+      const j = jarLoad(kind);
+      jarSite(j, site)[key] = { v: String(value), exp: o.exp || 0, up: o.up || '', h: !!o.httpOnly };
+      jarSave(kind, j);
+      return true;
+    }
+    // ページ側から見えるクッキー（相手サーバー由来・httpOnly は除く）
+    function pageCookies(site) {
+      const s = siteAll(site), v = {}, x = {};
+      Object.keys(s).forEach(function(k) { if (!s[k].up && !s[k].h) { v[k] = s[k].v; x[k] = s[k].exp || 0; } });
+      return { v: v, x: x };
+    }
+    // 指定ホストに送る Cookie ヘッダー
+    function upstreamCookie(site, host) {
+      const s = siteAll(site);
+      return Object.keys(s).filter(function(k) { return s[k].up === host; })
+        .map(function(k) { return k.slice(host.length + 1) + '=' + s[k].v; }).join('; ');
+    }
+    // "名前=値; Max-Age=60; Expires=...; HttpOnly" を分解（Max-Age が Expires より優先）
+    function parseSetCookie(str) {
+      str = String(str);
+      const nv = str.split(';')[0], i = nv.indexOf('=');
+      if (i < 1) return null;
+      const c = { name: nv.slice(0, i).trim(), value: nv.slice(i + 1).trim(), exp: 0, del: false, httpOnly: /;\s*httponly/i.test(str) };
+      const ma = str.match(/;\s*max-age=(-?\d+)/i), ex = str.match(/;\s*expires=([^;]+)/i);
+      if (ma) { const n = parseInt(ma[1], 10); c.exp = Date.now() + n * 1000; c.del = n <= 0; }
+      else if (ex) { const d = Date.parse(ex[1]); if (!isNaN(d)) { c.exp = d; c.del = d <= Date.now(); } }
+      return c;
+    }
+    function clearSiteCookies() {
+      if (!currentSite) return alert('クッキーを消せる tw:// サイトを開いてから押してください');
+      const n = Object.keys(siteAll(currentSite)).length;
+      if (!confirm('tw://' + currentSite + ' のクッキー ' + n + ' 件を削除しますか？')) return;
+      ['p', 's'].forEach(function(k) { const j = jarLoad(k); delete j[currentSite]; jarSave(k, j); });
+      setStatus('クッキーを削除しました (' + currentSite + ')');
+      reloadCurrent();
+    }
+    function reloadCurrent() { if (historyIdx >= 0) navigate(historyStack.at(historyIdx), false, true); }
+
+    // プライベートモード: 保存済みのクッキーを使わず、メモリだけの別の人として閲覧する
+    function togglePrivate() {
+      privateMode = !privateMode;
+      memJar = { p: {}, s: {} };   // 入るときも出るときも、メモリ上のクッキーは破棄
+      document.body.classList.toggle('private', privateMode);
+      document.getElementById('private-btn').classList.toggle('on', privateMode);
+      document.getElementById('logo').textContent = privateMode ? 'TWIB · PRIVATE' : 'TWIB';
+      setStatus(privateMode ? 'プライベートモード: クッキーは保存されず、保存済みのクッキーも使いません' : '通常モードに戻りました');
+      reloadCurrent();
+    }
+
+    // サイトに渡す小さなAPI（window.tw）。表示するHTMLの先頭付近に差し込む。
+    // この関数は文字列化してページ内で実行されるので、TWIB 側の変数は参照しないこと。
+    //   tw.route()  tw.onRoute(f)  tw.navigate(url, {replace})  tw.fetch(url, {method, headers, body})
+    //   tw.cookie.get(名前) / .all() / .set(名前, 値, {maxAge: 秒, expires: Date}) / .remove(名前)
+    //   document.cookie も同じクッキーを読み書きする
+    function twPrelude(cur, ck, xp) {
+      var cbs = [], pend = {}, seq = 0;
+      function post(m) { parent.postMessage(m, '*'); }
+      window.tw = {
+        route: function() { return cur; },
+        navigate: function(u, o) { post({ t: 'TW_NAV', url: String(u), replace: !!(o && o.replace), silent: !!(o && o.silent) }); },
+        onRoute: function(f) { cbs.push(f); try { f(cur); } catch (e) { console.error(e); } },
+        fetch: function(u, o) {
+          o = o || {};
+          return new Promise(function(ok, ng) {
+            var id = ++seq; pend[id] = { ok: ok, ng: ng };
+            post({ t: 'TW_FETCH', id: id, url: String(u), method: o.method, headers: o.headers, body: o.body == null ? undefined : String(o.body) });
+          });
+        }
+      };
+      // クッキー: 同期で読めるよう、手元にコピーを持ち、変更は TWIB に送って保存してもらう
+      function purge() {
+        var now = Date.now();
+        for (var k in xp) if (xp[k] && xp[k] <= now) { delete ck[k]; delete xp[k]; }
+      }
+      function ckSet(s) {
+        s = String(s);
+        var nv = s.split(';')[0], i = nv.indexOf('=');
+        if (i < 1) return;
+        var n = nv.slice(0, i).trim(), v = nv.slice(i + 1).trim();
+        if (!n || /[=;\s,]/.test(n) || v.length > 4096) return;   // TWIB 側と同じ入力チェック
+        var exp = 0, del = false;
+        var ma = s.match(/;\s*max-age=(-?\d+)/i), ex = s.match(/;\s*expires=([^;]+)/i);
+        if (ma) { var sec = parseInt(ma[1], 10); exp = Date.now() + sec * 1000; del = sec <= 0; }
+        else if (ex) { var d = Date.parse(ex[1]); if (!isNaN(d)) { exp = d; del = d <= Date.now(); } }
+        if (del) { delete ck[n]; delete xp[n]; } else { ck[n] = v; xp[n] = exp; }
+        post({ t: 'TW_COOKIE_SET', cookie: s });
+      }
+      Object.defineProperty(document, 'cookie', {
+        configurable: true,
+        get: function() { purge(); return Object.keys(ck).map(function(k) { return k + '=' + ck[k]; }).join('; '); },
+        set: ckSet
+      });
+      window.tw.cookie = {
+        get: function(n) { purge(); return ck[n]; },
+        all: function() { purge(); return Object.assign({}, ck); },
+        set: function(n, v, o) {
+          o = o || {};
+          var s = n + '=' + v;
+          if (o.maxAge != null) s += '; max-age=' + Math.floor(o.maxAge);
+          else if (o.expires) s += '; expires=' + new Date(o.expires).toUTCString();
+          ckSet(s);
+        },
+        remove: function(n) { ckSet(n + '=; max-age=0'); }
+      };
+      addEventListener('message', function(e) {
+        if (e.source !== parent) return;
+        var d = e.data || {};
+        if (d.t === 'TW_ROUTE') { cur = d.route; cbs.forEach(function(f) { try { f(cur); } catch (x) { console.error(x); } }); }
+        else if (d.t === 'TW_FETCH_RES' && pend[d.id]) {
+          var p = pend[d.id]; delete pend[d.id];
+          if (d.error) p.ng(new Error(d.error));
+          else p.ok({ ok: d.ok, status: d.status, type: d.type || '', cookies: d.cookies || [], finalUrl: d.finalUrl || '',
+            headers: { get: function(k) { return /^content-type$/i.test(k) ? (d.type || null) : null; } },
+            text: function() { return Promise.resolve(d.text); },
+            json: function() { return Promise.resolve().then(function() { return JSON.parse(d.text); }); } });
+        }
+      });
+    }
+
+    function makePrelude(route) {
+      const ck = currentSite ? pageCookies(currentSite) : { v: {}, x: {} };   // プレビュー等（サイト未確定）は空・保存なし
+      const j = function(o) { return JSON.stringify(o).replace(/</g, '\\u003c'); };
+      return '<script>(' + twPrelude.toString() + ')(' + j(route) + ',' + j(ck.v) + ',' + j(ck.x) + ');<\/script>';
+    }
+
+    // <!DOCTYPE> より前に <script> を置くと互換モードになるので、<head> の直後などに差し込む
+    function withPrelude(html, route) {
+      const tag = makePrelude(route);
+      const m = html.match(/<head[^>]*>/i) || html.match(/<html[^>]*>/i) || html.match(/^\s*<!doctype[^>]*>/i);
+      if (!m) return tag + html;
+      const at = m.index + m[0].length;
+      return html.slice(0, at) + tag + html.slice(at);
+    }
+
+    function sendRoute(rt) {
+      const w = document.getElementById('web-frame').contentWindow;
+      if (w) w.postMessage({ t: 'TW_ROUTE', route: rt }, '*');
+    }
+
+    // iframe に表示し、リンクのクリックを拾う（tw:// と、サイト内の "/パス" 形式）
+    function showInFrame(html) {
+      const frame = document.getElementById('web-frame');
+      frame.onload = function() {
+        try {
+          var doc = frame.contentDocument;
+          if (doc) {
+            doc.addEventListener('click', function(e) {
+              var a = e.target.closest && e.target.closest('a');
+              var h = a && a.getAttribute('href');
+              if (!h) return;
+              if (h.charAt(0) === '#') {
+                e.preventDefault();
+                var t = doc.getElementById(h.slice(1)) || doc.getElementsByName(h.slice(1))[0];
+                if (t) t.scrollIntoView();
+              } else if (h.indexOf('tw://') === 0) {
+                e.preventDefault();
+                navigate(h);
+              } else if (h.charAt(0) === '/' && h.charAt(1) !== '/' && currentSite) {
+                e.preventDefault();
+                navigate('tw://' + currentSite + h);
+              }
+            });
+          }
+        } catch (err) {}
+      };
+     openWithVirtualServer(frame, currentSite, html);
+    }
+
+    // サイトからの tw.fetch() を、プロキシ経由で実行して結果を返す
+    async function proxyFetch(d, win) {
+      const reply = function(o) { win.postMessage(Object.assign({ t: 'TW_FETCH_RES', id: d.id }, o), '*'); };
+      const proxy = proxyBase();
+      if (!proxy) return reply({ error: 'プロキシが未設定です（TWIB のツールバーの ⚙ ボタンから設定してください）' });
+      if (!/^https:\/\//i.test(d.url || '')) return reply({ error: 'https:// の URL だけ使えます' });
+      try {
+        const method = /^(GET|POST)$/i.test(d.method || '') ? d.method.toUpperCase() : 'GET';
+        const headers = {};
+        // 通すヘッダーは、API 呼び出しに必要な最小限だけ（大文字小文字は問わない）
+        if (d.headers && typeof d.headers === 'object') {
+          Object.keys(d.headers).forEach(function(k) {
+            if (/^(content-type|accept|x-requested-with|x-csrf-token|x-xsrf-token)$/i.test(k)) headers[k] = String(d.headers[k]);
+          });
+        }
+        // 相手サーバー用のクッキー（同じホスト宛の分だけ）をプロキシ経由で渡す
+        const host = new URL(d.url).hostname, site = currentSite;
+        const ck = site ? upstreamCookie(site, host) : '';
+        if (ck) headers['X-Tw-Cookie'] = ck;
+        const res = await fetch(proxy + '?url=' + encodeURIComponent(d.url), { method: method, headers: headers, body: method === 'GET' ? undefined : d.body });
+        // プロキシが X-Tw-Set-Cookie（Set-Cookie 文字列の JSON 配列）で返した分を保存。ページ側からは見えない
+        const sc = res.headers.get('X-Tw-Set-Cookie'), seen = [];
+        if (sc) {
+          try {
+            JSON.parse(sc).forEach(function(raw) {
+              const c = parseSetCookie(raw);
+              if (!c) return;
+              if (site) cookieSet(site, c.name, c.value, { exp: c.exp, del: c.del, httpOnly: true, up: host });
+              // ページ側には値を渡さず、名前と属性だけ知らせる（診断用）
+              seen.push({ name: c.name, httpOnly: c.httpOnly, session: !c.exp, secure: /;\s*secure/i.test(raw), sameSite: (String(raw).match(/;\s*samesite=(\w+)/i) || [])[1] || '' });
+            });
+          } catch (e) {}
+        }
+        reply({ ok: res.ok, status: res.status, type: res.headers.get('content-type') || '', cookies: seen, finalUrl: res.headers.get('X-Tw-Final-Url') || '', text: await res.text() });
+      } catch (err) {
+        reply({ error: 'プロキシ通信エラー: ' + err.message });
+      }
+    }
+
+    function pubLangHint() {
+      const ph = { import: 'https://あなたのサイト.pages.dev/\n（この URL の HTML を、開くたびに読み込みます）' };
+      document.getElementById('pub-html').placeholder = ph[document.getElementById('pub-lang').value] ||
+        "<h1>こんにちは tw:// ネット！</h1>\n<a href='tw://portal'>ポータルへ戻る</a>";
+    }
+
+    async function previewSite() {
+      const raw = buildSource();
+      if (!raw.trim()) return alert('中身が空っぽです');
+      setStatus('プレビューを準備中...');
+      const r = await renderSource(raw);
+      currentPageData = { title: 'プレビュー', html: raw, rendered: r.html, lang: r.lang };
+      showPanel('WEB');
+      currentSite = null; currentRoute = null;
+      showInFrame(withPrelude(r.html, { url: 'tw://preview/', site: 'preview', path: '/', query: '', hash: '' }));
+      setStatus('プレビュー中 (' + LANGS[r.lang] + ') — 公開するには「+ サイト公開」で戻ってください');
+    }
+
+    // サイトから tw.fetch() で外部APIを呼ぶときに使う CORS プロキシ。
+    // 使い方: プロキシURL + '?url=' + encodeURIComponent(相手のURL) に、同じメソッド・本文で送る。
+    // プロキシ側で転送先を制限してください。未設定の間、tw.fetch() はエラーを返します。
+    // 設定は、ツールバーの ⚙ ボタンから行う（この TWIB のブラウザに保存される）。
+    // ファイルに直接書く場合は、下の PROXY_BASE を既定値として使う。
+    const PROXY_BASE = '';
+    const PROXY_KEY = 'TWIB_PROXY_BASE';
+    function proxyBase() {
+      try { return localStorage.getItem(PROXY_KEY) || PROXY_BASE; } catch (e) { return PROXY_BASE; }
+    }
+    function setProxy() {
+      const v = prompt('CORS プロキシ（Cloudflare Workers など）の URL を入力してください。\n空にして OK を押すと、設定を解除します。', proxyBase() || 'https://');
+      if (v === null) return;
+      const t = v.trim();
+      try {
+        if (t === '') { localStorage.removeItem(PROXY_KEY); return setStatus('プロキシの設定を解除しました'); }
+        if (!/^https:\/\/[^\s]+$/i.test(t)) return alert('https:// で始まる URL を入力してください');
+        localStorage.setItem(PROXY_KEY, t);
+        setStatus('プロキシを設定しました: ' + t);
+      } catch (e) { alert('保存できませんでした: ' + e.message); }
+    }
+
+    let currentSite = null;   // 表示中の tw:// サイト名（サイト内遷移の判定用）
+    let currentRoute = null;  // 表示中のルート { url, site, path, query, hash }
+    let historyStack = [];
+    let historyIdx = -1;
+    let currentPageData = null;
+
+    function setStatus(msg) {
+      document.getElementById('status-text').textContent = msg;
+    }
+
+    function showPanel(mode) {
+      document.getElementById('portal-panel').classList.remove('active');
+      document.getElementById('publish-panel').classList.remove('active');
+      if (mode === 'PORTAL') document.getElementById('portal-panel').classList.add('active');
+      if (mode === 'PUBLISH') document.getElementById('publish-panel').classList.add('active');
+    }
+
+    async function fetchPage(link) {
+      const res = await fetch(API_BASE + '/api/tw/fetch?link=' + encodeURIComponent(link));
+      const data = await res.json();
+      return (res.ok && data.ok) ? data : null;
+    }
+
+    async function navigate(rawUrl, addHistory = true, force = false, replace = false, silent = false) {
+      let target = (rawUrl || '').trim();
+      if (!target) return;
+      if (target.indexOf('tw://') !== 0 && target.indexOf('http') !== 0) {
+        target = 'tw://' + target;
+      }
+      const rt = parseTw(target) || { url: target, site: target, path: '/', query: '', hash: '' };
+
+      document.getElementById('url-input').value = target;
+      if (replace && historyIdx >= 0) {
+        historyStack[historyIdx] = target;
+      } else if (addHistory) {
+        historyStack = historyStack.slice(0, historyIdx + 1);
+        historyStack.push(target);
+        historyIdx = historyStack.length - 1;
+      }
+
+      if (rt.site === 'portal') {
+        currentPageData = null; currentSite = null; currentRoute = null;
+        showPanel('PORTAL');
+        loadPortalList();
+        return;
+      }
+
+      if (rt.site === 'publish') {
+        currentPageData = null; currentSite = null; currentRoute = null;
+        showPanel('PUBLISH');
+        setStatus('サイト公開スタジオ');
+        return;
+      }
+
+      // 同じサイトの中の移動は、ページを取り直さずサイトに新しいルートを知らせるだけ
+      if (!force && currentPageData && currentSite === rt.site) {
+        showPanel('WEB');
+        currentRoute = rt;
+        if (!silent) sendRoute(rt);   // silent: アドレスバーと履歴だけ更新（サイト側にはルート変更を知らせない）
+        setStatus('移動: ' + target);
+        return;
+      }
+
+      showPanel('WEB');
+      setStatus('接続中: ' + target + ' ...');
+
+      try {
+        const frame = document.getElementById('web-frame');
+        const isTw = target.indexOf('tw://') === 0;
+        // まずサイト本体（tw://サイト名）を取得。無ければ、パス付きで登録された従来のリンクとして再試行
+        let data = await fetchPage(isTw ? 'tw://' + rt.site : target);
+        let siteMode = !!data;
+        if (!data && isTw && rt.path !== '/') data = await fetchPage('tw://' + rt.site + rt.path);
+
+        if (!data) {
+          currentPageData = null; currentSite = null; currentRoute = null;
+          frame.onload = null;
+          frame.srcdoc = '<body style="font-family:sans-serif;background:#0f172a;color:#f8fafc;padding:40px">' +
+            '<h1 style="color:#f87171">404 Not Found</h1>' +
+            '<p style="margin:12px 0">' + esc(target) + ' はまだ登録されていません。</p>' +
+            '<button onclick="parent.postMessage({t:\'TWIB_GO\',url:\'tw://publish\'},\'*\')" style="padding:8px 16px;background:#38bdf8;border:none;border-radius:6px;font-weight:bold;cursor:pointer">このURLで新しくサイトを作る</button>' +
+            '</body>';
+          setStatus('404 Not Found: ' + target);
+          return;
+        }
+
+        const r = await renderSource(data.page.html);
+        currentPageData = Object.assign({}, data.page, { rendered: r.html, lang: r.lang });
+        currentSite = (isTw && siteMode) ? rt.site : null;
+        currentRoute = rt;
+        showInFrame(withPrelude(r.html, rt));
+        setStatus('表示完了: ' + data.page.title + ' (' + target + ') [' + LANGS[r.lang] + ']');
+      } catch (err) {
+        setStatus('通信エラー: ' + err.message);
+      }
+    }
+
+    function downloadCurrentPage() {
+      if (!currentPageData || !currentPageData.rendered) {
+        return alert('ダウンロードできる tw:// ページを開いてから押してください');
+      }
+      const appName = prompt('デスクトップに保存するアプリ名:', currentPageData.title || 'App');
+      if (!appName) return;
+      parent.postMessage({ t: 'OS_DOWNLOAD_APP', name: appName, code: currentPageData.rendered }, '*');
+    }
+
+    async function loadPortalList() {
+      const box = document.getElementById('site-list');
+      box.innerHTML = 'サーバーから一覧を取得中...';
+      setStatus('ポータル一覧を取得中...');
+      try {
+        const res = await fetch(API_BASE + '/api/tw/list');
+        const data = await res.json();
+        if (!data.ok || !data.list || data.list.length === 0) {
+          box.innerHTML = '<div style="color:#94a3b8;padding:12px">まだサイトが公開されていません。右上の「+ サイト公開」から最初のサイトを作ってみましょう！</div>';
+          setStatus('サイト 0 件');
+          return;
+        }
+        box.innerHTML = '';
+        data.list.forEach(function(item) {
+          const div = document.createElement('div');
+          div.className = 'site-item';
+          div.innerHTML = '<div><strong style="color:#38bdf8"></strong><div class="lk" style="font-family:monospace;font-size:12px;color:#94a3b8"></div></div><div class="au" style="font-size:12px;color:#64748b"></div>';
+          div.querySelector('strong').textContent = item.title;
+          div.querySelector('.lk').textContent = item.link;
+          div.querySelector('.au').textContent = 'by ' + item.author;
+          div.onclick = function() { navigate(item.link); };
+          box.appendChild(div);
+        });
+        setStatus('ポータル読み込み完了 (' + data.list.length + ' サイト)');
+      } catch (e) {
+        box.innerHTML = '<div style="color:#f87171">通信エラー詳細: ' + esc(e.message) + '</div>';
+        setStatus('接続エラー');
+      }
+    }
+
+    async function publishSite() {
+      const link = document.getElementById('pub-link').value.trim();
+const title = document.getElementById('pub-title').value.trim();
+const author = document.getElementById('pub-author').value.trim() || 'Anonymous';
+const editKey = document.getElementById('pub-key').value.trim();
+const html = buildSource();
+const msg = document.getElementById('pub-msg');
+const pl = parseLang(html);
+if (pl.lang === 'import' && !/^https:\/\/\S+$/.test(pl.code.trim())) {
+msg.style.color = '#f87171';
+msg.textContent = 'インポート先は https:// で始まる URL を1つだけ書いてください';
+return;
+}
+if (!link || !editKey || !html) {
+msg.style.color = '#f87171';
+msg.textContent = '独自リンク・編集キー・HTMLコードは必須です';
+return;
+}
+msg.style.color = '#38bdf8';
+msg.textContent = '公開中...';
+try {
+const res = await fetch(API_BASE + '/api/tw/publish', {
+method: 'POST',
+headers: { 'Content-Type': 'text/plain' },
+body: JSON.stringify({ link, title, html, author, editKey })
+});
+const data = await res.json();
+if (!res.ok || !data.ok) {
+msg.style.color = '#f87171';
+msg.textContent = 'エラー: ' + (data.error || '公開失敗');
+return;
+}
+msg.style.color = '#34d399';
+msg.textContent = '公開成功！ ' + data.link + ' へ移動します...';
+setTimeout(function() { navigate(data.link); }, 700);
+} catch (e) {
+msg.style.color = '#f87171';
+msg.textContent = '通信エラーが発生しました';
+}
+}
+function goBack() {
+if (historyIdx > 0) {
+historyIdx--;
+navigate(historyStack.at(historyIdx), false);
+}
+}
+function goForward() {
+if (historyIdx < historyStack.length - 1) {
+historyIdx++;
+navigate(historyStack.at(historyIdx), false);
+}
+}
+function reloadPage() {
+if (historyIdx >= 0) navigate(historyStack.at(historyIdx), false, true);
+}
+window.addEventListener('message', function(e) {
+  const d = e.data;
+  // 表示中のサイト（iframe）からのメッセージだけを受け付ける
+  if (!d || typeof d !== 'object' || e.source !== document.getElementById('web-frame').contentWindow) return;
+  if (d.t === 'TWIB_GO' && d.url) {
+    navigate(d.url);
+  } else if (d.t === 'TW_NAV' && d.url) {
+    let u = String(d.url);
+    if (u.charAt(0) === '/' || u.charAt(0) === '?' || u.charAt(0) === '#') {
+      // サイト内の相対指定。プレビューなど、サイトが決まっていない時は移動しない
+      if (!currentSite || !currentRoute) return setStatus('このページではサイト内の移動は使えません');
+      u = 'tw://' + currentSite + (u.charAt(0) === '/' ? '' : currentRoute.path + (u.charAt(0) === '#' ? currentRoute.query : '')) + u;
+    }
+    navigate(u, true, false, !!d.replace, !!d.silent);
+  } else if (d.t === 'TW_FETCH') {
+    proxyFetch(d, e.source);
+  } else if (d.t === 'TW_COOKIE_SET') {
+    // 保存先は、ページが名乗るサイト名ではなく、TWIB が把握している表示中のサイト
+    const c = currentSite && typeof d.cookie === 'string' && d.cookie.length <= 4200 ? parseSetCookie(d.cookie) : null;
+    if (c) cookieSet(currentSite, c.name, c.value, { exp: c.exp, del: c.del });
+  }
+});
+navigate('tw://portal');
+</script>
+</body>
+</html>

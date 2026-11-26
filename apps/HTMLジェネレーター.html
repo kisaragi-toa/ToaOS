@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>ToaOS Creator's Pad</title>
+    <style>
+        /* ToaOS公式のダークスタイル */
+        body {
+            background: #0b0f19;
+            color: #cbd5e1;
+            font-family: sans-serif;
+            margin: 0;
+            padding: 12px;
+            box-sizing: border-box;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            overflow: hidden;
+        }
+        /* 上部の操作バー */
+        .toolbar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: #1e293b;
+            padding: 8px 12px;
+            border-radius: 6px;
+            border: 1px solid #334155;
+        }
+        .app-title {
+            font-size: 13px;
+            font-weight: bold;
+            color: #fff;
+        }
+        .btn-group {
+            display: flex;
+            gap: 8px;
+        }
+        .btn {
+            background: #38bdf8;
+            color: #0f172a;
+            border: none;
+            padding: 6px 14px;
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        .btn:hover { background: #7dd3fc; }
+        .btn.secondary {
+            background: #334155;
+            color: #94a3b8;
+            border: 1px solid #475569;
+        }
+        .btn.secondary:hover { background: #475569; color: #fff; }
+        
+        /* メインの編集・プレビューエリア（左右分割） */
+        .editor-container {
+            flex: 1;
+            display: flex;
+            gap: 10px;
+            height: calc(100% - 60px);
+        }
+        .panel {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            background: #121824;
+            border-radius: 6px;
+            border: 1px solid #1e293b;
+            overflow: hidden;
+        }
+        .panel-header {
+            background: #172033;
+            padding: 6px 12px;
+            font-size: 11px;
+            font-weight: bold;
+            color: #64748b;
+            border-bottom: 1px solid #1e293b;
+        }
+        /* メモ帳の入力欄 */
+        .text-editor {
+            flex: 1;
+            background: #090d16;
+            color: #38bdf8; /* エディタっぽいサイバーな青文字 */
+            border: none;
+            padding: 12px;
+            font-family: 'Consolas', 'Courier New', Courier, monospace;
+            font-size: 14px;
+            resize: none;
+            outline: none;
+            line-height: 1.5;
+        }
+        /* HTMLのプレビュー画面 */
+        .preview-frame {
+            flex: 1;
+            background: #ffffff; /* 中身はいつもの白い背景 */
+            border: none;
+            width: 100%;
+            height: 100%;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 操作バー -->
+    <div class="toolbar">
+        <div class="app-title">📝 Creator's Pad <span style="color:#64748b; font-weight:normal;">v1.0</span></div>
+        <div class="btn-group">
+            <button class="btn secondary" onclick="loadTemplate()">型を読み込む</button>
+            <button class="btn" onclick="updatePreview()">⚡ プレビュー更新</button>
+            <button class="btn" style="background:#22c55e; color:#fff;" onclick="exportToaApp()">📦 OSにダウンロード</button>
+        </div>
+    </div>
+
+    <!-- 編集画面 -->
+    <div class="editor-container">
+        <!-- 左側：コード入力エリア -->
+        <div class="panel">
+            <div class="panel-header">HTML / TEXT EDITOR</div>
+            <textarea id="editor" class="text-editor" placeholder="ここにテキストやHTMLコードを入力してください..."></textarea>
+        </div>
+        
+        <!-- 右側：リアルタイムプレビューエリア -->
+        <div class="panel">
+            <div class="panel-header">LIVE PREVIEW</div>
+            <iframe id="preview" class="preview-frame"></iframe>
+        </div>
+    </div>
+
+    <script>
+        // ボタン一発で綺麗なHTMLの土台を流し込む機能
+        function loadTemplate() {
+            const template = 
+`<!DOCTYPE html>
+<html>
+<head>
+    <style>
+        body { background: #111; color: #fff; text-align: center; font-family: sans-serif; padding-top: 50px; }
+        h1 { color: #38bdf8; }
+    </style>
+</head>
+<body>
+    <h1>tw:// 新しいサイト</h1>
+    <p>ここに中身を書いてね！</p>
+</body>
+</html>`;
+            document.getElementById('editor').value = template;
+            updatePreview();
+        }
+
+        // 入力されたコードを右側のiframeに反映させる
+        function updatePreview() {
+            const code = document.getElementById('editor').value;
+            const previewFrame = document.getElementById('preview');
+            previewFrame.srcdoc = code;
+        }
+
+        // ⭕ 書いたHTMLを、そのままToaOSのデスクトップにアプリとしてダウンロード（保存）させる連携機能！
+        function exportToaApp() {
+            const code = document.getElementById('editor').value.trim();
+            if (!code) return alert('中身が空っぽだよ！');
+            
+            const appName = prompt('保存するアプリ（サイト）の名前を入力してね！\n(例: mysite )', 'mysite');
+            if (!appName) return;
+
+            if (window.parent) {
+                // ToaOSが元から持っている「OS_DOWNLOAD_APP」の通信を呼び出す！
+                window.parent.postMessage({
+                    t: 'OS_DOWNLOAD_APP',
+                    name: appName,
+                    code: code
+                }, '*');
+            }
+        }
+
+        // 最初は空のテンプレートを読み込んでおく
+        window.onload = loadTemplate;
+    </script>
+</body>
+</html>

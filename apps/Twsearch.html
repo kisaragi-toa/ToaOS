@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>ToaSearch - 独自ネット検索</title>
+    <style>
+        /* ToaOSの世界観に合わせたクールなダークデザイン */
+        body {
+            background: #0b0f19;
+            color: #cbd5e1;
+            font-family: sans-serif;
+            margin: 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+        }
+        .search-container {
+            text-align: center;
+            width: 90%;
+            max-width: 500px;
+        }
+        .logo {
+            font-size: 42px;
+            font-weight: bold;
+            color: #fff;
+            margin-bottom: 5px;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        .logo span { color: #38bdf8; }
+        .subtitle {
+            font-size: 13px;
+            color: #64748b;
+            margin-bottom: 25px;
+        }
+        .search-box-row {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 30px;
+        }
+        .search-input {
+            flex: 1;
+            background: #1e293b;
+            border: 1px solid #334155;
+            color: #fff;
+            padding: 12px 16px;
+            border-radius: 6px;
+            font-size: 15px;
+            outline: none;
+        }
+        .search-input:focus { border-color: #38bdf8; }
+        .search-btn {
+            background: #38bdf8;
+            color: #0f172a;
+            border: none;
+            padding: 0 20px;
+            border-radius: 6px;
+            font-size: 14px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        .search-btn:hover { background: #7dd3fc; }
+        .results-area { text-align: left; margin-top: 10px; }
+        .result-item {
+            background: #1e293b;
+            padding: 15px;
+            border-radius: 6px;
+            margin-bottom: 12px;
+            border: 1px solid #334155;
+        }
+        .result-url {
+            font-size: 12px;
+            color: #38bdf8;
+            margin-bottom: 4px;
+        }
+        .result-title {
+            font-size: 16px;
+            font-weight: bold;
+            color: #fff;
+            margin-bottom: 6px;
+            cursor: pointer;
+            text-decoration: none;
+            display: inline-block;
+        }
+        .result-title:hover { text-decoration: underline; }
+        .result-desc {
+            font-size: 13px;
+            color: #94a3b8;
+            line-height: 1.4;
+        }
+        .status-msg {
+            font-size: 13px;
+            color: #64748b;
+            text-align: center;
+            margin-top: 20px;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="search-container">
+        <div class="logo">Tw<span>Search</span></div>
+        <div class="subtitle">tw:// 独自ネット空間ポータル</div>
+
+        <div class="search-box-row">
+            <input type="text" id="query" class="search-input" placeholder="独自ネット内を検索...">
+            <button id="btn-search" class="search-btn">検索</button>
+        </div>
+
+        <div id="results" class="results-area"></div>
+    </div>
+
+    <script>
+        // ============================================================
+        // 📦 ⭕ サーバー通信なし！サイト側で管理する独自の登録サイト一覧
+        // ============================================================
+        const TW_SITES_DATABASE = {
+            "tw://update.toaos": {
+                title: "ToaOS システムアップデート",
+                description: "OS本体の更新パッケージを配信・適用するための公式ポータルです。グレードダウンも配信中。",
+                html: "<h1>ToaOS アップデートポータル</h1><p>最新のOS環境を提供します。</p>"
+            },
+            "tw://tetuyan": {
+                title: "tetuyanTV ファンネット",
+                description: "てつやんさんの爆笑動画やシュールな企画をリスペクトした、とあちゃんお気に入りの特設サイト。",
+                html: "<body style='background:#111;color:#fff;text-align:center;'><h1>tetuyanTV ファンページ</h1><p>もみじまんじゅうのように甘いマシンで閲覧中！</p></body>"
+            },
+            "tw://filer.main": {
+                title: "Filer Web Edition",
+                description: "バーチャルファイルシステム（VFS）の中身を整理・確認できる、OS標準のファイル管理システム。",
+                html: "<h1>Filer</h1><p>ファイルを管理します。</p>"
+            }
+            // 👈 新しいサイトを作ったら、ここに同じように追加していくだけで自動で検索されます！
+        };
+
+        // 🔍 ローカルで高速検索する関数
+        function doSearch() {
+            const q = document.getElementById('query').value.trim();
+            const resultsBox = document.getElementById('results');
+            if (!q) return;
+
+            resultsBox.innerHTML = '';
+            const lowerKeyword = q.toLowerCase();
+            let foundCount = 0;
+
+            // データベース内をループしてキーワードが一致するかチェック
+            for (const link in TW_SITES_DATABASE) {
+                const site = TW_SITES_DATABASE[link];
+
+                if (site.title.toLowerCase().includes(lowerKeyword) || 
+                    site.description.toLowerCase().includes(lowerKeyword) || 
+                    link.toLowerCase().includes(lowerKeyword)) {
+                    
+                    foundCount++;
+                    const item = document.createElement('div');
+                    item.className = 'result-item';
+                    
+                    // クリックした時にOS側の「ウインドウを開く関数」を叩くようにイベントを設定
+                    item.innerHTML = 
+                        '<div class="result-url">' + link + '</div>' +
+                        '<a class="result-title" href="#">' + site.title + '</a>' +
+                        '<div class="result-desc">' + site.description + '</div>';
+                    
+                    // クリックイベントの紐付け
+                    item.querySelector('.result-title').onclick = function(e) {
+                        e.preventDefault();
+                        openSiteInOS(link, site.html);
+                    };
+
+                    resultsBox.appendChild(item);
+                }
+            }
+
+            // 1件も見つからなかった場合
+            if (foundCount === 0) {
+                resultsBox.innerHTML = '<div class="status-msg">「' + q + '」に一致する tw:// サイトは見つかりませんでした。</div>';
+            }
+        }
+
+        // イベント設定
+        document.getElementById('btn-search').onclick = doSearch;
+        document.getElementById('query').onkeydown = function(e) {
+            if (e.key === 'Enter') doSearch();
+        };
+
+        // 🌐 見つかったサイトをToaOS上のアプリとしてパッと開かせる命令（通信）
+function openSiteInOS(url, code) {
+    if (window.parent) {
+        window.parent.postMessage({ t: 'OS_OPEN_APP', title: url, code: code }, '*');
+    }
+}
+    </script>
+</body>
+</html>
